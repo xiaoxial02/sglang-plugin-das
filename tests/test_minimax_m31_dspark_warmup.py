@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 import torch
 
-from hcu_sglang.models import minimax_m31_dspark
+from hcu_sglang.models.minimax_m31 import dspark as minimax_m31_dspark
 
 
 class TestMiniMaxDSparkWarmup(unittest.TestCase):

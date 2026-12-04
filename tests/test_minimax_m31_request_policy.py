@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from hcu_sglang.models import minimax_m31_request_policy as policy
+from hcu_sglang.models.minimax_m31 import request_policy as policy
 
 
 def serving(model_path="/models/MiniMax-M3.1-Flash-Channel-W4A8-INT4-W8A8-INT8", model_type="minimax_m3_vl", **values):
@@ -158,7 +158,7 @@ class MiniMaxRequestPolicyTests(unittest.TestCase):
         module = SimpleNamespace(HookRegistry=registry, HookType=hook_type)
         with patch.dict(sys.modules, {"sglang.srt.plugins.hook_registry": module}):
             policy.register_hooks()
-            from hcu_sglang.models import minimax_m31_validation_errors
+            from hcu_sglang.models.minimax_m31 import validation_errors as minimax_m31_validation_errors
             registry.register.assert_has_calls([
                 call("sglang.srt.entrypoints.openai.serving_chat.OpenAIServingChat._validate_request",
                     policy._validate_request, hook_type.AROUND),

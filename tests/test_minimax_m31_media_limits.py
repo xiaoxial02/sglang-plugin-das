@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from hcu_sglang.models import minimax_m31_media_limits as media
+from hcu_sglang.models.minimax_m31 import media_limits as media
 
 
 @dataclass(frozen=True)

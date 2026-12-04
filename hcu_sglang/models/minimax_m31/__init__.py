@@ -9,16 +9,16 @@ def register() -> None:
     selected = {name.strip() for name in os.getenv("SGLANG_PLUGINS", "").split(",")}
     if ENTRY_POINT not in selected or "hcu" in selected:
         return
-    from hcu_sglang.models import minimax_m31_media_limits, minimax_m31_request_policy
-    from hcu_sglang.models import minimax_m31_reasoning_budget
-    from hcu_sglang.models import minimax_m31_mooncake
-    from hcu_sglang.models import minimax_m31_multimodal_cp
+    from . import media_limits, request_policy
+    from . import reasoning_budget
+    from . import mooncake
+    from . import multimodal_cp
 
-    minimax_m31_request_policy.register_hooks()
-    minimax_m31_media_limits.register_hooks()
-    minimax_m31_reasoning_budget.register_hooks()
-    minimax_m31_mooncake.register_hooks()
-    minimax_m31_multimodal_cp.register_hooks()
+    request_policy.register_hooks()
+    media_limits.register_hooks()
+    reasoning_budget.register_hooks()
+    mooncake.register_hooks()
+    multimodal_cp.register_hooks()
     if os.getenv("HCU_PLUGIN_MINIMAX_M31_QUANT", "1") == "1":
         from sglang.srt.arg_groups.choices import (
             QUANTIZATION_CHOICES,
@@ -33,10 +33,10 @@ def register() -> None:
         register_hooks()
         compressed_int8.register_hooks()
 
-    from hcu_sglang.models import minimax_m31_dspark, minimax_m31_seq_lens
+    from . import dspark, seq_lens
 
-    minimax_m31_dspark.register_hooks()
-    minimax_m31_seq_lens.register_hooks()
+    dspark.register_hooks()
+    seq_lens.register_hooks()
 
     from hcu_sglang.eplb import minimax_m31 as minimax_eplb
 
@@ -56,9 +56,9 @@ def register() -> None:
         minimax_m31_fp8_prepare.register_hooks()
 
     if os.getenv("HCU_PLUGIN_MINIMAX_M31_HISPARSE") == "1":
-        from hcu_sglang.models import minimax_m31_hisparse
+        from . import hisparse
 
-        minimax_m31_hisparse.register_hooks()
+        hisparse.register_hooks()
 
     if os.getenv("HCU_PREFILL_CP", "0") == "1":
         from hcu_sglang.eplb import placement
@@ -81,16 +81,16 @@ def register() -> None:
         minimax_m31_shared_overlap.register_hooks()
 
     if os.getenv("M31_DIAG_DECODE") == "1":
-        from hcu_sglang.models import minimax_m31_decode_diagnostics
+        from . import decode_diagnostics
 
-        minimax_m31_decode_diagnostics.register_hooks()
+        decode_diagnostics.register_hooks()
 
     if os.getenv("M31_PROFILE_STAGE") in ("prefill", "decode"):
-        from hcu_sglang.models import minimax_m31_profile
+        from . import profile
 
-        minimax_m31_profile.register_hooks()
+        profile.register_hooks()
 
     if os.getenv("SGLANG_OPT_USE_MINIMAX_ROUTER_GEMV") == "1":
-        from hcu_sglang.models import minimax_m31_router
+        from . import router
 
-        minimax_m31_router.register_hooks()
+        router.register_hooks()

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import torch
 
-from hcu_sglang.models import minimax_m31_seq_lens as seq
+from hcu_sglang.models.minimax_m31 import seq_lens as seq
 
 
 class TestMiniMaxSeqLens(unittest.TestCase):

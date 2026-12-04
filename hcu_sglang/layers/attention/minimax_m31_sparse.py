@@ -207,7 +207,7 @@ def _decode_plan(p, *, reuse):
 
 
 def _decode(original, *args, **kwargs):
-    from hcu_sglang.models.minimax_m31_hisparse import verify_context
+    from hcu_sglang.models.minimax_m31.hisparse import verify_context
 
     context = verify_context.get()
     p = _args(original, args, kwargs)

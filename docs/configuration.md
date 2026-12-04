@@ -1,5 +1,19 @@
 # 配置管理：路径、开关与运行时状态
 
+## MiniMax M3.1 模块目录与迁移
+
+模型侧实现集中在`hcu_sglang/models/minimax_m31/`，包内按职责使用`request_policy.py`、
+`validation_errors.py`、`media_limits.py`、`reasoning_budget.py`、`multimodal_cp.py`、
+`mooncake.py`及既有DSpark/HiSparse等模块。稳定插件入口仍为
+`hcu_sglang.models.minimax_m31:register`，`SGLANG_PLUGINS=hcu_minimax_m31`和所有
+环境变量不变；通用`hcu`入口引用同一组模块。
+
+旧的内部导入`hcu_sglang.models.minimax_m31_request_policy`现对应
+`hcu_sglang.models.minimax_m31.request_policy`，其他`minimax_m31_<职责>`同理。
+仓内消费者和测试已同步；外部私有诊断脚本须显式迁移，未安装兼容import拦截器。
+旧容器里的逐文件补丁/绝对路径不是新包部署接口，不能继续按旧位置覆盖单文件。
+目录重构不修改运行中的服务；两入口/adapter组合的线上加载仍需后续验证。
+
 ## MiniMax M3.1 CP 多模态输入准备
 
 `HCU_PLUGIN_MINIMAX_M31_MULTIMODAL_CP=auto` 跟随 `HCU_PREFILL_CP=1`，在 MiniMax

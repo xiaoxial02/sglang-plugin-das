@@ -1,7 +1,7 @@
 from functools import wraps
 from types import SimpleNamespace
 
-from hcu_sglang.models.minimax_m31_request_policy import _enabled, _policy_setting
+from hcu_sglang.models.minimax_m31.request_policy import _enabled, _policy_setting
 
 
 _MAX_MESSAGE_BYTES = 4096

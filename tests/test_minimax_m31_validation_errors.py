@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from hcu_sglang.models import minimax_m31_validation_errors as policy
+from hcu_sglang.models.minimax_m31 import validation_errors as policy
 
 
 class MiniMaxValidationErrorTests(unittest.TestCase):

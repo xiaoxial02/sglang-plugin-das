@@ -77,6 +77,6 @@ def register_hooks():
         _validate_request,
         HookType.AROUND,
     )
-    from hcu_sglang.models import minimax_m31_validation_errors
+    from hcu_sglang.models.minimax_m31 import validation_errors as minimax_m31_validation_errors
 
     minimax_m31_validation_errors.register_hooks()

@@ -10,7 +10,7 @@ import torch
 class TestMiniMaxDSparkInt8Kv(unittest.TestCase):
     def setUp(self):
         from compressed_tensors.quantization import QuantizationStrategy
-        from hcu_sglang.models import minimax_m31_dspark as plugin
+        from hcu_sglang.models.minimax_m31 import dspark as plugin
         class W8A8Scheme:
             strategy = QuantizationStrategy.CHANNEL
             is_static_input_scheme = False

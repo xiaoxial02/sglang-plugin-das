@@ -80,7 +80,7 @@ def _hip_future_map(original, relay, *args, **kwargs):
 
 def _hip_resolve_seq_lens(original, relay, batch, stream_ordered=False):
     if _minimax_hip_dspark():
-        from .minimax_m31_seq_lens import defer_resolution
+        from .seq_lens import defer_resolution
 
         if defer_resolution(relay, batch, stream_ordered):
             return None

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from hcu_sglang.models import minimax_m31_mooncake as policy
+from hcu_sglang.models.minimax_m31 import mooncake as policy
 
 
 def manager(result=0, path="/models/MiniMax-M3.1-Flash-Channel-W4A8-INT4-W8A8-INT8"):

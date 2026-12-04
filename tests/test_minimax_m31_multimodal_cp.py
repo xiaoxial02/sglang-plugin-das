@@ -4,7 +4,7 @@ from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from hcu_sglang.models import minimax_m31_multimodal_cp as policy
+from hcu_sglang.models.minimax_m31 import multimodal_cp as policy
 
 
 class MultimodalCPTests(unittest.TestCase):

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import torch
 
-from .minimax_m31_dspark import _minimax_hip_dspark
+from .dspark import _minimax_hip_dspark
 
 
 @dataclass

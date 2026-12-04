@@ -936,7 +936,7 @@ def dspark_decode(
         if self._prepare_inputs_once
         else None
     )
-    from hcu_sglang.models.minimax_m31_seq_lens import consume_published_lengths
+    from hcu_sglang.models.minimax_m31.seq_lens import consume_published_lengths
 
     consume_published_lengths(batch)
     window_seq_lens_cpu = (
