@@ -4,6 +4,200 @@
 
 ## 时间索引
 
+### 2026-12-04 MiniMax共有修复提交前检查
+
+本次将已审查的请求策略/错误摘要、媒体边界、reasoning预算、CP多模态准备、
+Mooncake注册保护、DSpark eager预热及共享注册/契约/文档作为一个完整修复提交。
+adapter未修改；Router、processor F03、部署配方、实验trace不混入本仓提交。
+源码归档为下一笔独立重构，稳定插件entry point和配置语义不随目录整理改变。
+
+新执行验证使用本机已缓存SGLang 0.5.22基础镜像（Python3.12.12），不是实际部署
+镜像或本仓声明依赖0.5.23的集成验收。自有CPU容器只读挂载源码、无网络/GPU设备，
+限制2 CPU/4 GiB；7个修复模块113测试及DSpark/seq_lens相关8测试共121项通过，
+L0通过。全仓334项有81失败、5错误、19跳过，保留日志并与后续目录重构同环境
+对照，不宣称全仓CI通过。独立导览输出和最终结构检查随目录重构补充；预存
+architecture.html差异本次不覆盖、不纳入此笔提交。
+
+本次不恢复PD服务、不重跑评分；历史功能验证不等于统一包/两入口/adapter组合
+加载验收，几何语义、部分视频空final/超时、MR原始触发因素及完整正式验收仍未闭环。
+异机继续工作需要使用后续提交的完整源码、声明依赖和角色配置，不能只复制容器
+可写层补丁。实际日志由本次验证会话独立保存，不随仓库提交模型、媒体或机器路径。
+
+### 2026-12-03 MiniMax媒体校验错误有界摘要（候选，未部署）
+
+当前PD复测固定fps=0请求约818KiB，服务返回400，但响应声明20133896字节
+（约19.20MiB），超过诊断客户端16MiB硬上限。独立单请求只取响应头和2048字节
+前缀，确认原生Router转发的message包含上游27项Pydantic校验错误；现场上游
+HTTP handler同时格式化str(exc)和str(exc.errors())，会重复回显媒体input/ctx。
+此问题位于通用HTTP参数校验，不由PD KV传输、权重量化或媒体下载上限引起。
+
+新增minimax_m31_validation_errors，通过HTTP _setup_and_run_http_server AROUND Hook
+在HTTP运行前（Engine子进程初始化之后、uvicorn构建middleware之前）
+替换已注册RequestValidationError handler，而非只重绑模块同名函数。仅对实际
+MiniMax M3.1 Flash模型的/v1/chat/completions启用；沿用请求策略auto/0/1开关。
+保留原400与ErrorResponse结构，消息最多4096 UTF-8字节，最多16条字段/类型/短消息，
+不序列化input、ctx、整个异常；其余API、模型及关闭状态调用当时有效的旧handler。
+适用于IFB与PD工作端，不改adapter、共享镜像、权重或系统网络。新增聚合注册和
+目标合同，已有脏文件保留，不自动提交或发布。
+
+实际无GPU、network-none的Python3.12容器完成8项有界/启停/回退/根路径/注册及
+启动前安装测试；真实FastAPI/HTTPX ASGI处理链8项检查通过。后者投影现场原handler
+及ErrorResponse源码，使用冻结媒体和人工构造的27项异常列表：旧响应45225044字节，
+候选1568字节，400/结构/字段信息保留，合法请求不变；不是对线上27项union错误
+逐条重建或实际GPU启动验收。主机Python3.8早期测试因removeprefix失败，属低于
+仓库Python3.10要求的运行环境，不记通过；真实3.12结果另存。
+
+完整单测实际302项，79失败/21错误/16跳过，未冒称全绿。已见CPU镜像缺
+librocm_smi64.so.2、三方源码输入未挂载和已有来源AST清单不符；不修改无关模块或
+放宽历史合同来清绿。L0及导览检查继续单独记录。当前GPU工作端未部署
+此候选，线上复测不能提前称修复。部署需要先记录自有工作端重启、源码/新身份
+profile及MR/队列检查方案；保留原curl63和大错误头证据，不提高客户端上限掩盖缺陷。
+入口通过两者已共用的request_policy.register_hooks单点接入hcu与hcu_minimax_m31，
+不必在部署时覆盖两个已有差异的聚合模块。多tokenizer进程、不同HTTP启动链、Graph/模型
+数值、压力与线上PD错误体回归仍未验证；不因CPU ASGI通过扩大支持声明。
+
+### 2026-12-02 MiniMax CP视觉输入准备入口
+
+PD固定原red_224经完整注册及保护后仍HTTP200/stop但答Black。processor取证确认
+图片item、253 token和offset174–237存在；VLM forward、prepare_mm_inputs和视觉函数
+trace均未触发。实际EagerRunner._execute_extend_cp在模型无prepare_cp_inputs时
+直接执行纯文本get_input_embeddings，再调用内层model.model，绕开VLM forward的
+general_mm_embed_routine。当前MiniMax VLM未定义该入口，prefill CP8且禁用Graph，
+因此缺口位于模型CP边界，不以此推断量化、权重或缓存损坏。
+
+新增minimax_m31_multimodal_cp.py，通过模型__init__ AFTER Hook仅在CP作用域补齐
+prepare_cp_inputs，调用上游prepare_mm_inputs先做完整多模态embedding，再交原runner
+分片/执行/聚合；保留mRoPE/PP参数及上游cache/offload/清理逻辑，不覆盖既有入口，
+不改native/adapter或CP算子。两正式入口接入；auto跟随HCU_PREFILL_CP=1，可显式0/1。
+实际13项模块CPU测试、4项真实runner/HookRegistry投影通过。仅在自有prefill可写层
+部署并重启一次，decode与原Router不动；原字节/SHA的RGB224三条分别回答
+Red/Green/Blue，均HTTP200/stop。修复前同三条均Black且无视觉调用，修复后均观察
+到processor→prepare_mm_inputs→embedding→真实vision输入/输出，三色视觉输入hash
+不同。随后按原18份请求SHA补验其余15条，112/224/672×三色×流式与否完整矩阵
+18/18通过（已测224 nonstream三条不重发），15条均stop、SSE完整且计数一致。
+当前eager CP8下该RGB根因与修复已获直接证据；不扩大到Graph、全部媒体或正式精度。
+另9项固定PD功能请求均通过，包含112尺寸、视频FPS、普通/SSE
+stop、3-token预算和两个非法参数400，原请求与全部输出留存。
+
+MiniMax相关CPU136项实际135通过/1跳过；L0为727文件/8 Skills/0 errors。完整CPU
+suite在HCU_ADAPTER_HOST=none下跑完313项，但仍80 failures/4 errors/19 skipped，
+包含既有源码合同、子进程torch导入、缺来源fixture等问题，不能称全仓通过。
+原MMMU固定两题4096/8192对照首条碰到120秒客户端/Router期限，仅100 Continue、
+无最终响应，后3条未发；不算length或0token。后续另建独立CPU-only Router600秒、
+客户端630秒/SSH645秒，原三服务不动，四条固定请求全完成：Accounting两档均H正确，
+Agriculture4096截断/空final、8192正常结束但I错误（金标J）。预算不是理解错误的
+充分修复，未固定rank/生成轨迹，不能推算正式分数；不改原47题/评分状态。
+完整PD、192000预算与正式上下文/数据集仍未验收。
+
+### 2026-12-02 MiniMax Mooncake部分注册启动保护
+
+按hcu-plugin-triage取证：PD固定RGB三次500；上游Mooncake wrapper将native
+批注册异常转为-1，manager忽略ret继续初始化。仅在线上调PidsLimit4096→8192
+不会补齐已有注册。本次prefill在8192下重新初始化后，八worker各200 region/ret0，
+原生metadata显示本端200、旧decode仅18 region且缺第19层；再重新初始化decode，
+八worker各200/ret0，固定RGB三条均HTTP200且stop，MR/KV阻塞消除。
+初始native失败异常被吞掉，没有证明线程配额是唯一触发原因；RGB仍全部答Black，
+不能把传输修复当视觉或完整PD验收。证据在独立mm_validation会话的
+mr_fix_20261202T2024目录，不写入本仓原始日志。
+
+新增minimax_m31_mooncake.py，MiniMax模型路径auto门控的单一AROUND Hook，
+在原manager缓冲区注册方法执行期间暂用只校验batch_register返回值的代理；
+非整数零立刻失败，正常返回/异常均恢复原engine，不改现有去重/零长过滤及传输，
+不做fallback或重试。原异常继续传播，关闭后调用当前有效original_fn。
+这是MiniMax PD新增的初始化安全保护，不是平台算子桥，不修改adapter或native库。
+两条正式聚合入口及源码对齐目标清单同步，已有dirty修改保留。
+
+验证状态：首版12项CPU单测、真实上游注册方法反例投影及真实HookRegistry接线
+5项通过，Python3.12 CPU L0通过725文件/8 Skills。全量CPU unittest两次有界180秒
+超时124，verbose定位停在CLI子进程测试，不能声称全量通过。首版保护安装后两端
+ready，但INFO级早期Hook应用行无记录，独立门禁拒绝且实际0请求；不能从缺日志
+断言未应用。新增仅实际成功注册后发出的INFO执行记录及两个正反测试后，14项模块
+测试、5项真实上游/HookRegistry投影均通过；实际部署两端，最新各8rank原始注册日志
+均200 regions/ret0且各8条guard执行记录。部署后固定原red已HTTP200/stop，后续
+CP修复后的三色与9项PD功能也均通过，不能把保护前成功冒充保护执行证据。
+Docker带时间戳日志可能在长JSON片段内部插入时间戳，注册审计使用另存的plain原样
+日志，不猜测删除字节；首次取证失败保留。旧native具体失败触发条件仍未唯一确认，
+保护为失败闭锁而非原生MR自动修补或压力验收，完整PD验收未完成。
+
+### 2026-12-02 MiniMax DSPARK eager runner预热准入
+
+按`hcu-plugin-triage`定位PD decode关闭decode graph时的启动失败，再转
+`hcu-plugin-dev`修复。真实失败为`_warmup_accept_output`访问
+`EagerRunner.capture_bs`触发AttributeError，不是本次GPU OOM。
+固定上游ModelRunner将decode runner非None即记作`decode_cuda_graph_captured=True`，
+因此该标志不足以证明存在图捕获批次；上游自身对capture_bs采用可选读取。
+真实已安装插件SHA `812a63a338f4216a3471a003eac634ff0455ddc769f0e3a8149286751adc04ed`
+与修改前主机源码相同，真实ModelRunner赋值的源投影重现同一异常，候选投影通过。
+
+变更仅`hcu_sglang/models/minimax_m31_dspark.py`的已有AFTER Hook：仅在runner
+提供非空capture_bs时执行可选图预热，eager/空捕获不创建张量或导入可选kernel。
+保留原模型/HIP/角色/verify形状门控、图路径B=1..max_bs范围及数值不等即报错，
+不修改接受token、推理输出、上游文件或adapter；Hook目标和注册签名不变。
+这是plugin自有优化准入缺陷，归plugin仓，不是adapter平台行为补齐。
+
+实际离线验证：新增11项warmup回归与既有3项draft-commit作用域回归共14项通过，
+零失败/零skip。真实Torch仅CPU张量，BuildOutTokens昂贵kernel由stub代替，
+检查eager/None/空捕获、非目标/非decode/非draft/verify形状门控、完整图预热
+调用范围及mismatch仍致命；不是GPU Triton数值或完整模型验收。
+首次独立无GPU容器创建被平台拒绝（路径解析），失败证据保留且未改权限配置；
+后在既有精确自有健康prefill的独立`python3 -S`子进程执行CPU测试，禁用
+HIP/CUDA设备可见性和自动adapter加载，不写服务文件、不发送推理。
+测试前后health均200、StartedAt不变、`torch.cuda.is_initialized()`为False。
+
+独立结果位于`<validation-root>/runtime/fix_sessions/20261130T154806+0800/`
+下`dspark_eager_fix_20261202T1831/`；真实decode失败、模型源和部署证据在
+`decode_nmz15_20261202T1815/`。原47题与官方格式断言未改。当前候选尚未部署
+回decode；并发资源、PD跨节点传输/真实生成、Graph kernel数值和正式精度仍待验证，
+不能将CPU投影/单测通过作为线上验收。文档/导览结构验证结果以本轮独立报告为准。
+
+### 2026-12-01 MiniMax stop边界的reasoning状态重放
+
+按`hcu-plugin-triage`复现同一nmz104 IFB的stop="17"：普通与流式均HTTP200、
+finish=stop，但reasoning13/completion8。长度预算修复不足以处理预算内更早的stop，
+仍是整段reasoning计数早于原finish判断，不能仅裁HTTP usage掩盖状态差异。
+转`hcu-plugin-dev`扩展原模型作用域Hook：多token段记录五个reasoning状态字段，
+原finish后若实际边界更早，恢复并以保留前缀重放原计数器；matcher.advance在固定源中
+不原地变更matcher对象。新增Req.update_finish_state的配套窄AROUND目标，其他模型无状态
+直接调用原函数，原输出/KV/finish及调用返回不改；调用顺序/输出长度漂移显式拒绝。
+变更仅plugin模块、针对测试、合同及文档，adapter不改。20项reasoning单测加31项媒体、
+16项策略回归共67项通过、零skip；18项真实源方法/matcher投影覆盖长度、同段/跨步stop、
+EOS、终止标记越界及自开启reasoning，原接受输出与finish边界不变，非完整scheduler/GPU验证。
+nmz104自有IFB仅一次重启、只改一个容器可写层模块，上游/common、镜像及Config/HostConfig
+不变。五条固定原字节请求全部HTTP200/通过：两条stop17均由13/8变为8/8，原3预算3/3，
+图片与短视频stop流式非空final且media token16保持。原失败保留，非usage表面裁剪。
+另两条低尺寸合法200图/20短视频已实际接收且正常stop，image/video tokens3200/320；
+不能外推到任意分辨率/长视频总内存、并发/取消或正式精度。guide/快照/L0通过；PD与
+真实视觉handoff/Router仍在后续独立验证，不把IFB成功当PD验收。
+
+### 2026-12-01 MiniMax 推测接受尾部的reasoning预算计数
+
+本轮按 `hcu-plugin-triage` 定位，再转 `hcu-plugin-dev` 实现模型作用域临时修复。
+真实IFB文本max_tokens3出现completion3/reasoning4；实际scheduler在接受整段后先更新
+reasoning，再通过finished_len裁剪输出，streamer对两种计数使用不同边界。
+独立CPU源投影重现4/2及终止标记落在预算外的状态错误，顺序调整候选12例通过，
+但不直接改写上游文件。正式候选新增 `minimax_m31_reasoning_budget` AROUND Hook，
+在原计数入口只传入本次接受段中预算内的前缀，保持原matcher、自开启推理分支、
+原始输出序列和fallback；接入hcu与独立MiniMax入口，更新目标合同及配置文档。
+这是框架计数顺序缺陷的模型限定兼容策略，不是HCU算子差异，不改adapter。
+
+实际验证：只读、无GPU/无网络的同镜像Python3.12容器执行14项新增单测、31项媒体及
+16项请求策略回归，61项通过、零skip；初次-S未暴露requests导致9项skip的记录保留，
+后用显式site-packages路径补齐，不重装依赖。新增Hook的12项实际源投影通过，原顺序
+调整候选另12项投影通过，二者不混同线上。文档构建/快照/L0通过，Firefox宽/窄屏
+实际截图已查看；首轮SWGL失败后使用独立Basic-renderer配置，未完成点击交互自动化。
+
+仅自有IFB在记录维护必要性/影响/回退后重启一次，三文件安装于容器可写层，
+上游8份源文件、common.py、镜像、Config/HostConfig及媒体策略SHA保持。
+固定6条串行120秒/无重试HTTP回归通过：原预算3由reasoning4/completion3变为3/3，
+预算2/7分别2/2与7/7，预算127为82/127；后者仍length，不计完整业务回答。
+两条原媒体请求均stop/final非空且原image/video token数16保持。
+运行环境未显式设置新变量，命中默认auto模型作用域；不是全局修改usage或关闭推测。
+初次维护探针NUL转义失败发生于stop之前，修正构造并增加回归后才实际维护，原失败保留。
+退出条件：固定上游已按实际输出边界计数且对应回归通过后移除此临时Hook，不能在调用
+约定变化后无验证继续启用。该修复只针对预算越界，不把一般早停问题一并标为解决。
+真实PD handoff、streaming、EOS早停与跨步stop字符串、正式192k上下文仍未验收。
+每个验证阶段独立保存原失败、请求/源码SHA及真实执行结果，不重写历史证据。
+
 开发与验证记录按日期从早到晚排列；同一天沿用原记录顺序，未提供具体时刻的条目不推定先后。跨日执行的历史记录按起始日期归档，保留原文中的实际执行日期与验证边界。
 
 - [2026-10-26：V3 实施与验证](#2026-10-26-v3-2026-10-26-实施与验证记录)
@@ -16,6 +210,46 @@
 - [附录：布局、操作方式与汇总](#附录布局操作方式与汇总)
 
 两份早期独立开发记录已全文收录。历史结果不代表当前代码已重新验证。
+
+## 2026-12-01 MiniMax 编码媒体保护候选
+
+本轮继续 IFB/PD 共有问题，主专项为 `hcu-plugin-dev`。模型原有尺寸/FPS政策不能限制
+原始编码字节，通用下载器默认64MiB也不能表达图片10MiB、视频512MiB。
+实现归 plugin：新增 `models/minimax_m31_media_limits.py`，只对目标模型 processor
+的构造和 `process_mm_data_async` 注册两个窄 Hook，并同步两种聚合入口及目标合同。
+不写共享 upstream 源码、不改 adapter、权重、量化和网络/RDMA；默认关闭。
+
+编码输入逐块落到每请求目录，按MiB inclusive检查，保留媒体与请求元数据及有效原调用。
+显式可选的本模型远程上限覆盖，避免并发请求临时修改全局下载政策；默认仍继承原策略。
+已有base64请求内存与解码张量不因落盘自动消失，总磁盘/并发预算另见配置手册。
+
+审查真实 BaseMultimodalProcessor 发现：fast/legacy loader提前抛出第一个错误时，
+其他已提交 futures 可仍未完成。因此不能仅以最外层 coroutine 返回就清理路径。
+候选新增目标实例的 IO 提交代理和请求局部 futures 跟踪，错误/取消也 drain 后再清理；
+保留原 classmethod descriptor 和提交参数，不整体替换 loader，不改变其他模型的 executor。
+单元回归包含早失败/延迟读文件、取消中IO、取消中consumer和并发请求隔离反例。
+
+实际执行：主机显式Python3.8运行独立单测（requests依赖缺失的远程用例明确skip）；
+无GPU/无网络、只读根文件系统的现有镜像Python3.12容器执行含真实requests的单测。
+另以SHA锁定的实际URL安全辅助函数、GenerateReqInput、HookRegistry、MiniMax异步方法
+及PIL加载函数做离线链路投影：10MiB边界合法PNG可解码、512MiB流式落盘和增量RSS检查。
+仅昂贵HF特征计算与HTTP传输模拟，不将AST投影称完整框架或线上验证。
+前期路径映射、误判requests反斜杠规范化和缺DTK库的torch导入失败日志均保留；
+最终PIL路径不依赖torch导入。补充CPU容器复用当前launcher已有的只读原生库挂载、
+LD_LIBRARY_PATH和已校验decord覆盖路径，不新增安装或改变运行服务；16项检查通过，
+包含61文件及wheel SHA、现有512MiB MP4的真实CPU首帧解码、512MiB+1元数据拒绝、
+实际加载classmethod descriptor/pickle和透明executor代理下单spawn进程往返。
+这一投影不等于完整processor构造、多worker视频处理或GPU解码验证。
+
+最终独立CPU单元测试47项通过（媒体31、原请求策略回归16，零skip），实际源投影29项
+通过；不与前轮或初版通过数累加冒充新增用例。guide重建/快照和L0通过，720个Python
+文件、8个Skill；本轮未跑存在已知基线失败的全套测试。Firefox宽/窄屏截图已实际查看，
+本轮未完成浏览器交互自动化，不以静态门禁冒充交互验收。
+
+实时资源核查发现其他容器的GPU计算任务，本轮不重启、不发送推理、不启动PD。
+遗留：完整多worker视频processor生命周期、部署容量及取消延迟、直连HTTP错误映射、
+Router参数保留、PD RGB链路和正式数据集/长上下文仍待后续验收；现有服务未安装候选。
+无证据把RGB问题归因于权重、量化或缓存。其他完整套件的历史失败未冒充本次通过。
 
 ## 2026-10-26 V3 2026-10-26 实施与验证记录
 
@@ -2626,6 +2860,157 @@ HiSparse 共用 Decode 的 DeepEP receive overlap、Draft SWA split-KV 和长度
 本轮从 MiniMax 上游 6a6f333 开始，沿用 b67773a 中三项已归档的 DP16 兼容修复。注册 DeepEP 的 EP 分布记录函数，使 EPLB 路径可用。HIP 的 HiSparse 规划使用原生 wave shuffle。FlashMLA FP8 Verify 固定 split 显式构造 CPU int32 参数，保留自动 split 配置和非 CPU 默认设备回归用例。
 
 对照配置为 4×4 gfx938、EPLB、FP8 KV 和索引、DSpark static、Verify fixed8 和模拟接受长度 3.6。两组共用此提交与同一套 SGLang、adapter 和 vendor 包。主机检查覆盖补丁和构建。运行时 Hook、HCU JIT、Graph、服务和性能须由目标容器中本轮的启动与 benchmark 证据验收。
+
+### 11-30 M3.1 共有请求策略候选
+
+目标是先修复 IFB/PD 共用的 M3.1 Flash 请求策略，最终交付仍以 PD 为准，IFB 不替代
+PD 验收。plugin 基线 `990ef620089f47c34b9ea1f2adbc47fc469a74a8`；本次未改
+adapter（参考基线 `cf9ca3787ba5f916f00c7ab7f1ff93b519ed26b5`），未直接安装仓库
+整个 HEAD 到服务。手册 adaptive-only 约束与已固定公开 verifier 的 disabled=200
+断言存在冲突；官方断言保留，新增测试不能宣称该 verifier 已通过。
+
+修改范围：新增 `hcu_sglang/models/minimax_m31_request_policy.py`，通过通用 `hcu`
+及独立 `hcu_minimax_m31` 的唯一适用入口注册
+`OpenAIServingChat._validate_request` AROUND Hook，同步目标清单与请求策略单测。
+先调用当前有效 original，再补可信服务模型限定的策略，不以客户端模型名扩大作用域，
+不改 SGLang 原文件、共享镜像或模型权重。配置、关闭回退及重命名模型的显式启用见
+[配置手册](configuration.md#minimax-m31-flash-请求策略)。
+
+执行步骤：固定服务源码与仓库 SHA，先验证修复前 disabled 被接受的反例，再验证拒绝、
+默认值/请求覆盖优先级、IFB/prefill/decode 与 stream 参数、原错误和异常、无输入修改、
+开关及注册目标。初步 Python 3.8 运行不属于支持版本验收；独立只读、无 GPU/网络
+CPU 容器的 Python 3.12.12 已通过 13 项策略单测。实际 HookRegistry 与当前 worker
+校验函数的选取式 AST 集成通过 33 项检查，确认实际注册、应用标记及当前有效 original
+包装链；模型/媒体/工具上下文为替身，不能把模拟并行模式当成真实 PD 服务测试。
+
+文档结构/链接/元信息 L0 检查与导览快照检查通过。Python 3.12 的隔离 `-S` 全量发现
+运行 212 项，79 failures、20 errors、16 skipped，并非全绿；相同环境下从固定 HEAD
+导出干净基线运行 199 项，失败/错误/跳过数量和失败签名完全一致，新策略 13 项均通过。
+主要限制包括 `-S` 不加载 torch、缺少历史 `/input-code` fixture 和 AST 哈希环境差异，
+不修改无关用例或放宽门槛。尚未进行可加载全部依赖的全量验收。未找到浏览器可执行
+程序，实际导览截图、交互及窄屏渲染未验证，不以结构检查代替。
+
+未验证项：真实 HTTP 状态及流式出口、adapter/plugin 完整启动加载顺序、真实 PD
+路由字段保留、视觉输入/embedding、上下文和正式精度。源码候选不等于已部署修复；
+任何服务替换需记录必要性/影响/回滚并获得维护窗口确认。不得恢复中止的整批评分，
+不得因 IFB RGB 个例通过推定 PD 视觉故障根因。
+
+11-30 授权维护更新：在自有 IFB 容器保存原文件及配置，只安装基于当前已安装版本的
+两个入口插入与一个新策略模块，不安装整个 HEAD。一次 stop/start 正常完成，原进程
+退出码 0，新进程恢复健康 200；容器 ID、镜像、Config、HostConfig 和挂载内容不变，
+三个文件 SHA 与离线候选一致。Docker Mounts 数组顺序在重载后改变，诊断脚本按
+Destination 及完整属性比较，保留原过严顺序断言的失败证据，不忽略实际挂载差异。
+
+首次启动检查出现不属于自有容器的八个 KFD PID 记录，固定十条串行、90 秒超时请求
+全部跳过，实际 POST 为零；保留永久阻止该实验自动续跑的冲突标记。后续用户反馈
+Pod 侧只见自有任务，复核发现这八个 PID 的宿主 `/proc` 已不存在，但 KFD 仍保留
+显存和队列，故更正“其他 benchmark 仍活跃占用八卡”的过强推断。睡眠父进程存在
+不能证明对应 GPU 子任务活跃；退出资源残留只是待确认解释。未进入其他容器或清理
+其进程、驱动。首次维护仅确认安装和健康，未将其当作 HTTP 验收。
+
+11-30 18:37 后续核查更新：未进行任何清理或重启，显存报告自行下降，未知 KFD
+记录随后消失。重新通过原严格门禁，GPU PID 均属于自有 IFB、无其他客户端连接、
+无评测并发；容器身份、原启动时间和三文件 SHA 一致。新独立结果目录执行原定十条
+串行请求，无重试、每条 90 秒、每条预算 256，十项均通过。disabled 的流式/非流式、
+effort=none、模板关闭均返回策略专属 HTTP 400；默认及 adaptive 的 low、medium、
+high、xhigh、max 六条均返回完整 `OK`、正常 stop 和 usage。high 验证 SSE 内容类型、
+结束标记和 usage。保留完整请求参数、原始响应及 SHA、reasoning/final、结束原因、
+token、耗时和逐条门禁。默认及部分简单请求 reasoning 为空，按原样记录，不将空
+reasoning 直接等同于关闭思考；本组不证明复杂任务中的 effort 强度差异。
+
+本次重试没有服务变更、没有恢复 watcher 或整批评分，HTTP 结果证明当前 IFB 入口
+策略生效，不仅是文件安装成功。开关回退和模型目录重命名仍只有前述离线证据，未做
+在线 A/B；未知 effort 完整边界、Router 字段保留、真实 PD、视觉链和正式精度仍待
+闭环。公开 verifier 的冲突断言不改，不称完整官方 verifier 已通过。
+
+### 11-30 M3.1 截断对照与 effort 边界补充
+
+在新独立结果目录按原顺序固定 Accounting_16 和 Agriculture_183，覆盖 length 和
+stop 未解析两类历史样本，四条原请求 SHA 均锁定。每题只改变 max_tokens=4096/8192，
+串行、单条 180 秒、无重试，四条均 HTTP200；未恢复原47题或完整评分。
+Accounting 在4096下耗尽预算/final为空，在8192下2209 completion tokens正常结束并
+得到金标 H。Agriculture 在两档下均正常结束、严格解析为 I，金标 J，不能以增加预算
+当作理解错误修复。保留所有原始输出及错误答案，不使用随机答案兜底。
+
+服务日志确认四条依次落在 DP6/7/0/1；同题两次 reasoning 字符前缀分别仅共8/335字。
+因此仅请求参数为单因素对照，不是固定 rank、固定生成轨迹的精确续写实验，不能把
+差异全部因果归于预算。原请求未带 seed，未为了实验额外修改它。另原样记录一条
+usage 中 reasoning_tokens=4101 高于 completion_tokens=4096 的异常，计数语义与根因
+未确认，不擅自裁剪统计或宣称已修复。8192不等于正式192000输出验收。
+
+共有参数边界新增候选：手册仅接受五档 effort，通用协议还接受 ultra/数值，实际
+M3 normalizer 会把不支持值清成 None，原最小策略未拦截。本次仅在现有请求策略模块
+补充非空 effort 五档枚举校验，保持 root/请求模板/服务默认的有效优先级、原校验
+错误和异常、输入不可变、其他模型及关闭策略的有效基线。未新增 Hook 目标，adapter
+及上游源码不改。主机候选的这一补充未部署，运行服务仍是前述十项HTTP已验收版本。
+
+实际验证：无GPU/无网络CPU容器Python3.12的16项策略单测、真实worker校验/归一化
+选取式AST的90项前后对照（30项不支持值被拒绝、60项合法值保留）、真实HookRegistry
+的33项接线检查通过。模型/媒体/工具上下文为替身，不等于真实HTTP或PD。生成相对
+当前已安装模块的一文件最小补丁，SHA锁定和git apply --check通过，未应用到服务。
+全量215项仍有79 failures、20 errors、16 skipped；本轮固定干净HEAD对照199项同样
+79/20/16且失败签名完全一致，不称全量通过。首次干净对照被容器内Git属主检查拦截，
+保留失败日志；改为仅本次archive命令的safe.directory许可后完成，不改全局Git配置。
+
+共有媒体限制也完成离线定位：运行服务主状态及8个内部状态均报告远程单媒体上限
+64MiB，数量限制为None。固定实际下载函数完成19项CPU检查，包括64MiB拒绝65MiB、
+显式512MiB配置接受真实65MiB字节流、流式上限、重定向逐跳域名检查、截止时间与
+错误保留；512MiB完整实体未分配/解码。实际数量校验函数的8项离线检查表明配置
+image=200/video=20可拒绝201/21，而当前None会跳过计数。已有配置接缝优先于新增
+下载器或平台补丁；但共享下载上限覆盖图片/视频/音频，直接提升到512不能同时证明
+图片10M、总内存或请求体64M要求。没有在线下载/解码验收，没有修改运行配置。
+
+后续单模块维护及阻断结果见下一节；媒体方案需明确按类型字节上限、数量、
+内存以及手册M与配置MiB的口径后独立验收。其后继续真实PD字段/视觉输入/embedding
+和传输链，不能自动重占已让出的节点，也不能以本轮IFB结果替代PD交付。
+
+### 11-30 effort 单模块安装与资源门禁阻断
+
+用户确认维护窗口后，先核验所属容器、GPU PID、任务、连接、健康、14条可信历史
+POST及三文件SHA，取得本任务锁；停止后的资源检查两次均无GPU PID。仅备份并
+覆盖容器可写层中的 `minimax_m31_request_policy.py`，从
+`a74560aa3fd043ed7f77ac9786fef698dda792472331202a7a001e6e7e0eced5`
+变为 `1251eb4c51a6fc9d2ed31fceacc2880f56286d0547086f0263e2c20cfbeaa4f5`。
+同一容器stop/start，其他两个入口文件SHA、Config、HostConfig、镜像及按Destination
+比较的完整挂载属性不变，未安装整个源码HEAD，未改变媒体配置、权重或系统配置。
+
+新服务恢复健康200，但启动后严格门禁发现8个GPU PID不属于自有容器。
+主机/proc取证确认8个进程实际存活，位于另一Docker cgroup，不是仅凭旧KFD残留
+推断其他任务。本任务锁不能排除不参与该锁的外部调度竞争；没有访问其他容器或
+停止其他进程。固定13条串行、90秒/条、无重试的诊断计划在首条前停止，实际诊断
+请求0条。只读终检确认新启动周期chat/completions日志0条、候选SHA及原配置不变。
+启动器内部 `/freeze_gc` POST单独保留，不误计为客户推理请求。
+
+因此状态为“单模块已安装/服务健康，线上枚举验收被资源冲突阻断”，不是13项通过，
+也没有证据表明候选引发服务错误。保留候选和原模块备份，不因冲突盲目回滚重启，
+实验永久阻断标记禁止自动续跑。后续需资源协调、重新只读门禁及独立诊断批准；不
+自动恢复评分、PD或已让出的节点。新维护脚本的14项离线安全测试及6项解析检查通过；
+后置离线修正增加永久阻断保护，并将已取证的单次本机启动控制POST与推理日志分离，
+未知路由、远程或重复控制POST仍拒绝；这些脚本修正没有再次执行维护或发送请求。
+前节16/90/33项属于此前候选离线证据，不挪作本次线上验收。完整套件未重新执行，
+此前候选与干净基线同样79 failures/20 errors/16 skipped的限制仍保留。
+
+### 11-30 effort 新窗口固定13项 HTTP 通过
+
+用户说明现已独占8卡后，新建独立诊断目录，不删除或续跑旧blocked实验。重新核验
+全部GPU PID归属及设备索引0–7、无客户端/评测并发、健康200、候选SHA、相同容器
+及启动时间、完整原配置和可信启动控制POST基线；无服务修改或重启。取得任务锁，
+逐条再做严格门禁后执行原固定13项，串行、每条90秒、无重试、六条合法请求各预算
+256 tokens，没有恢复评分或增加其他推理请求。
+
+13项全部通过：旧四项关闭思考/none/模板关闭及新增root ultra、root 0.5、模板unknown
+均返回策略专属HTTP400，新增三项明确包含五档枚举错误；默认与五档adaptive共六项
+均返回完整OK、正常stop及usage。high为SSE，内容类型、结束标记和usage齐全。
+六次生成共54 completion tokens；默认与xhigh的可见reasoning为空，原样保留，不据此
+判关闭思考或声称五档强度不同。固定请求体/SHA、原始响应、reasoning/final、结束原因、
+token、耗时及逐条GPU/健康/连接证据完整保留。没有替换官方verifier断言或冒充全套通过。
+
+离线逐条重解析、请求/响应SHA、原请求不变、每条8卡归属、HTTP和SSE终止、结束原因、
+usage以及完整POST日志顺序均核验通过；共13条客户请求加1条已固定的启动控制POST。
+新包装器6项离线安全测试通过；原8保护文件及历史238个artifact哈希未变，旧blocked
+实验仍原样保留。当前状态为“IFB固定思考参数子集通过”，不扩张为全部共有问题解决；
+媒体64MiB/数量None、真实Router透传、PD视觉/传输和正式精度仍待闭环。此前完整套件
+的失败记录保留，本轮未重复全量；独立文档门禁不替代真实PD或浏览器视觉检查。
 
 ### 11-26 Verify 写回元数据
 

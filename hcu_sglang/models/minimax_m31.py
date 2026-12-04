@@ -9,6 +9,16 @@ def register() -> None:
     selected = {name.strip() for name in os.getenv("SGLANG_PLUGINS", "").split(",")}
     if ENTRY_POINT not in selected or "hcu" in selected:
         return
+    from hcu_sglang.models import minimax_m31_media_limits, minimax_m31_request_policy
+    from hcu_sglang.models import minimax_m31_reasoning_budget
+    from hcu_sglang.models import minimax_m31_mooncake
+    from hcu_sglang.models import minimax_m31_multimodal_cp
+
+    minimax_m31_request_policy.register_hooks()
+    minimax_m31_media_limits.register_hooks()
+    minimax_m31_reasoning_budget.register_hooks()
+    minimax_m31_mooncake.register_hooks()
+    minimax_m31_multimodal_cp.register_hooks()
     if os.getenv("HCU_PLUGIN_MINIMAX_M31_QUANT", "1") == "1":
         from sglang.srt.arg_groups.choices import (
             QUANTIZATION_CHOICES,

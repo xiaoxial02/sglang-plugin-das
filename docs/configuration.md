@@ -1,5 +1,41 @@
 # 配置管理：路径、开关与运行时状态
 
+## MiniMax M3.1 CP 多模态输入准备
+
+`HCU_PLUGIN_MINIMAX_M31_MULTIMODAL_CP=auto` 跟随 `HCU_PREFILL_CP=1`，在 MiniMax
+VLM 模型构造后仅补齐缺失的 `prepare_cp_inputs`。原 CP runner 分片前先调用上游
+`prepare_mm_inputs`，避免直接文本 embedding 后绕过视觉编码；不覆盖已有入口，
+保留 mRoPE、PP、缓存/offload/清理，已有纯文本 embedding 覆盖仍保留。`0` 不添加
+入口，`1` 显式启用。两条正式插件入口共用，非 CP 的 IFB 不改变执行路径。
+新增功能须经实际 CP RGB/媒体回归验证，不能把 CPU 投影等同线上验收。
+
+## MiniMax M3.1 Mooncake 注册失败保护
+
+`HCU_PLUGIN_MINIMAX_M31_MOONCAKE_REGISTRATION=auto` 默认按模型目录名匹配
+MiniMax-M3.1-Flash，仅在 Mooncake manager 的缓冲区注册入口检查批量注册返回值。
+`0` 保留当前有效原实现；`1` 对重命名目录显式启用。非整数零返回值立即报错，
+不让初始化在部分 MR 状态下继续；原异常不吞掉，不自动重试/补注册，不改 region
+过滤、去重、引擎初始化、传输参数和系统 RDMA。成功返回零不等于所有原生设备的
+MR 已验收，仍需要启动日志审计和实际 PD 请求。该保护通过 `hcu` 与
+`hcu_minimax_m31` 的正式 Hook 聚合链注册，不直接改上游磁盘源码。
+
+## MiniMax M3.1 推测输出预算计数
+
+`HCU_PLUGIN_MINIMAX_M31_REASONING_BUDGET=auto` 默认仅对模型类型
+`minimax_m3_vl` 且目录名匹配 MiniMax-M3.1-Flash 的模型启用；`0` 恢复原计数，
+`1` 允许同模型类型的重命名目录。该 Hook 在 scheduler 的 reasoning token 更新入口，
+仅将推测接受但超出请求 `max_new_tokens` 的尾部排除于计数及推理结束标记匹配；
+不裁剪模型接受/KV序列、不修改HTTP usage、不禁用DSPARK、不改变生成预算。
+未超过预算、其他模型与关闭策略均调用原函数并保留参数/返回/异常。
+
+多token接受段另保存五个reasoning状态字段的轻量checkpoint，在原`Req.update_finish_state`
+确定更早的stop/EOS边界后，恢复状态并仅用实际保留前缀重放原计数器；不改接受输出、KV、
+finish状态或HTTP usage。其他模型/停用策略没有checkpoint，finish包装原样返回。
+要求两个窄Hook配套且计数后立即调用finish；若接受长度或调用顺序变化则显式拒绝，不能静默继续。
+单次stop-string、跨步匹配与EOS须分别回归，不把候选实现当作PD或全场景验收。
+IFB/PD共享scheduler入口，PD实际链路、流式输出和正式评测需分别验收；
+配置变更需重启相应自有worker，不能把离线投影通过记为线上通过。
+
 > **本文用途**：区分工具参数、SGLang/adapter/plugin 配置的所有权，说明组合运行时的覆盖与记录规则。当前 `hcu_sglang/config.py` 与 `hcu_sglang/environ.py` 已含插件配置和注册逻辑；所有权及状态规范继续适用于当前实现。
 
 ## 1. 当前工具的路径配置
@@ -40,6 +76,89 @@ set +a
 共享文档、Skill、模板与代码不得包含个人目录、私人节点名称或固定任务临时目录。目录结构示意使用相对路径；外部输入用显式变量或 CLI 参数。操作系统接口（如 `/proc`）和标准 shebang 不属于用户目录配置。
 
 ## 2. 运行时配置所有权
+
+### MiniMax M3.1 Flash 编码媒体大小保护（候选）
+
+主要专项仍为 `hcu-plugin-dev`。输入为实际 processor/请求类型、目标模型配置、可写
+落盘目录和远程安全策略；交付为窄 Hook、分块输入保护、离线证据及独立部署验证记录。
+新增能力归 plugin，不修改 adapter，也不替换共享的上游下载器源码。
+
+`HCU_PLUGIN_MINIMAX_M31_MEDIA_LIMITS` 默认 `0`，不注册任何媒体 Hook；`auto` 仅匹配
+可信 processor 的 `hf_config.model_type=minimax_m3_vl` 和模型路径末级名
+`MiniMax-M3.1-Flash`（允许量化后缀、大小写/下划线变体）。`1` 支持自定义路径名，
+仍限制模型家族；其他值报错。开关在进程启动前设置，不支持热切换已有实例。
+通过 `hcu` 或独立 `hcu_minimax_m31` 聚合入口注册该类的构造 AFTER 和处理 AROUND，
+关闭或其他模型仍调用当前有效的原函数，不绕过 adapter 或前序合法 Hook。
+
+启用后图片/视频原始编码大小分别不得超过 **10 MiB / 512 MiB**，等于边界允许。
+bytes、严格 base64、base64 data URI、绝对本地普通文件、`file://` 与 HTTP(S) 按流
+检查并保存为每请求私有临时文件；视频亦保留原先支持的相对本地文件入口。
+本地文件在打开后 `fstat` 检查普通文件及大小，读取增长时继续计数。已解码数据、帧列表、
+processor_output/precomputed_embedding 不重复编码；仅这些输入时直接保留原调用。
+ImageData/VideoData 的 FPS、尺寸、detail、动态 patch、content_hash 等字段不丢弃；
+请求拷贝保留实际 GenerateReqInput 的运行期属性，不修改原请求或冻结记录。
+
+`HCU_PLUGIN_MINIMAX_M31_MEDIA_SPOOL_DIR` 必须为运营方配置的现有绝对可写目录。
+不要放到容量不足的 tmpfs；单个请求按200图/20视频上界可接近 **12,240 MiB**，
+四个同时在途请求可接近 **48,960 MiB**，尚未计解码张量、JSON/base64、缓存及系统余量。
+本实现不擅自新增更严格的客户请求配额；磁盘不足仍是部署容量错误，不声称支持所有合法
+最大组合。分块写盘避免下载器 `bytearray -> bytes` 的整份双拷贝，但不消除已经接收的
+JSON/base64 常驻内存、原有并发解码开销或下游 tensor 内存。
+
+默认远程下载继续继承进程的64MiB（或运营方配置）大小策略。
+`HCU_PLUGIN_MINIMAX_M31_MEDIA_URL_LIMIT_MIB` 为可选的**本模型独立**正整数上限；
+运营方明确设 `512` 才使本模型视频超过通用64MiB，图片仍不得超过10MiB。
+此显式值替代本模型的通用远程大小上限，不能在未审查运营方原安全限制时盲设；未设则
+继承更严格值，通用0不限时仍有本模型分类型上限。其他模型/音频的全局策略完全不改。
+URL 使用当前上游 requests 的规范化和域名检查，逐跳校验重定向、声明长度、实际长度及
+总下载截止时间；不通过临时修改共享全局上限实现放行。
+
+构造 Hook 仅为目标 processor 的已有 IO executor 添加透明提交代理，不改变被提交的
+classmethod、进程池或任务函数。请求局部 ContextVar 跟踪各自 futures；正常结束、
+首个加载错误和取消后均等待已提交 IO 完成，再删除临时目录，避免早失败时其他加载线程
+仍需打开已删除路径。取消可能因此延迟返回，仍需真实解码/异常/进程池和服务压测验收。
+当前仅离线验证，不默认开启、不宣称直连IFB/真实Router/PD或正式精度验收已通过。
+
+### MiniMax M3.1 Flash 请求策略
+
+`HCU_PLUGIN_MINIMAX_M31_REQUEST_POLICY` 由 plugin 所有，通过通用 `hcu` 或独立
+`hcu_minimax_m31` 入口注册 worker 的请求校验 AROUND Hook。默认 `auto`：仅当可信
+`tokenizer_manager.model_config.hf_config.model_type` 为 `minimax_m3_vl`，且服务模型目录
+末级名匹配 `MiniMax-M3.1-Flash`（可带量化等后缀，忽略大小写并兼容下划线）时生效。
+客户端 `request.model` 不参与判定。自定义目录名需运营方明确设 `1`，但仍必须属于
+`minimax_m3_vl` 家族；`0` 不注册策略，恢复当前有效的上游/adapter/前序 Hook 基线。
+其他值在注册时报错。开关应在启动前设置，不承诺运行中热切换或撤销已注册 Hook。
+
+策略补充 M3.1 Flash adaptive-only 约束，拒绝显式 `thinking.type=disabled`、模板关闭
+别名及 `reasoning_effort=none/minimal`，也检查合并后的服务默认模板参数；不擅自重写
+请求或提高输出预算。当前有效原校验先执行，原错误和异常保留。返回校验错误交由 worker
+已有错误路径产生 HTTP 400，流式/非流式与 IFB/PD 共用同一接缝。
+
+2026-12-03新增待部署的HTTP校验摘要候选也沿用该开关及两正式入口。
+仅MiniMax M3.1 Flash的`/v1/chat/completions` Pydantic参数错误使用有界消息，
+最多4096 UTF-8字节/16项，不回显媒体input或ctx；仍为原400和ErrorResponse。
+其他模型、API或`0`保留有效旧handler，不改变有效请求或thinking预算。
+此候选需要工作端重启与独立profile线上验证，当前CPU检查不代表已部署。
+
+后续枚举补充将非空 effort 限定为 `low/medium/high/xhigh/max`，不再把 `ultra`、
+数值或未知值静默降为默认。按 root、请求模板、服务默认的实际优先级校验，未生效的
+低优先级 effort 不误伤有效请求；不改变其他模型或关闭策略时的当前有效基线。
+这一补充经授权以单模块最小覆盖安装并重载；首次被实际外部容器GPU进程阻断，未发
+诊断。后续用户确认资源独占，实时严格门禁通过后，在新独立目录完成固定13项HTTP：
+保留旧十条原请求，增加root ultra、root 0.5及模板unknown，三项均返回枚举专属400；
+总计七项拒绝、六项合法完整OK/stop，其中high的SSE和usage完整。串行、90秒/条、
+无重试，共54 completion tokens；未再次重启服务，也未清除或续跑旧blocked实验。
+这些仅证明本组IFB请求契约，不等于完整参数矩阵、五档复杂任务效果或真实PD验收。
+
+该策略不修复 Router 反序列化时已丢失的字段，不能在 worker 重建客户端意图。
+模型路径重命名、服务默认参数与请求覆盖优先级须在目标部署验收。当前已验证 CPU
+契约，并在独立 IFB 容器安装三文件最小补丁、重载恢复健康。首次 HTTP 诊断被未知
+GPU 记录阻断，未执行请求；后续记录消失、严格门禁通过后，在新结果目录执行固定
+十条串行诊断，全部通过：四条非法关闭参数返回策略专属 HTTP 400，默认请求及五档
+合法 effort 返回 HTTP 200、完整 `OK` 和正常 stop，其中 high 的 SSE 完整且包含 usage。
+所有请求均保留原始响应、reasoning、final、token 和耗时；不要求简单请求必有可见
+reasoning，也不能据此证明五档 effort 的复杂任务效果。真实 PD、模型重命名、完整
+参数边界和正式精度仍未验收；详见[开发记录](hcu-sglang-development.md#11-30-m31-共有请求策略候选)。
 
 | 配置来源 | 所有者 | plugin 接入原则 |
 |---|---|---|

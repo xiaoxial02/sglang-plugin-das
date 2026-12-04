@@ -1,5 +1,8 @@
 {
   "expected_hook_targets": [
+    "sglang.srt.disaggregation.mooncake.conn.MooncakeKVManager.register_buffer_to_engine",
+    "sglang.srt.multimodal.processors.minimax_m3_vl.MiniMaxM3VLProcessor.__init__",
+    "sglang.srt.multimodal.processors.minimax_m3_vl.MiniMaxM3VLProcessor.process_mm_data_async",
     "sglang.kernels.jit.utils.arch.get_default_target_flags",
     "sglang.kernels.jit.utils.compile.loader.load_jit",
     "sglang.kernels.ops.attention.dsa.index_buf_accessor._set_k_and_s_triton",
@@ -105,6 +108,10 @@
     "sglang.srt.arg_groups.deepseek_v4_hook.validate_deepseek_v4_cp",
     "sglang.srt.arg_groups.parallel_hook.handle_eplb_and_dispatch",
     "sglang.srt.arg_groups.speculative_hook._handle_dspark",
+    "sglang.srt.entrypoints.openai.serving_chat.OpenAIServingChat._validate_request",
+    "sglang.srt.entrypoints.http_server._setup_and_run_http_server",
+    "sglang.srt.managers.scheduler_components.batch_result_processor.SchedulerBatchResultProcessor._maybe_update_reasoning_tokens",
+    "sglang.srt.managers.schedule_batch.Req.update_finish_state",
     "sglang.srt.eplb.expert_distribution._LayerBasedGpuSinglePassGatherer.collect",
     "sglang.srt.eplb.expert_distribution._LayerBasedGpuSinglePassGatherer.on_forward_pass_start",
     "sglang.srt.models.minimax_m3.MiniMaxM3SparseForCausalLM.__init__",

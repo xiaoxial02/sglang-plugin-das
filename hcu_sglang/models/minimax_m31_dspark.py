@@ -197,11 +197,15 @@ def _warmup_accept_output(_result, worker):
     ):
         return
 
+    capture_bs = getattr(worker.draft_model_runner.decode_cuda_graph_runner, "capture_bs", None)
+    if not capture_bs:
+        return
+
     import torch
     from sglang.kernels.ops.speculative.dspark.dspark_verify_window import BuildOutTokens
 
     start = time.monotonic()
-    max_bs = max(worker.draft_model_runner.decode_cuda_graph_runner.capture_bs)
+    max_bs = max(capture_bs)
     with torch.inference_mode():
         draft = torch.arange(max_bs * worker.gamma, device=worker.device).view(max_bs, worker.gamma)
         bonus = torch.full((max_bs,), 41, dtype=torch.int64, device=worker.device)
